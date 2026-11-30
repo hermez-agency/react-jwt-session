@@ -1,5 +1,7 @@
 # react-jwt-session
 
+[![CI](https://github.com/hermez-agency/react-jwt-session/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hermez-agency/react-jwt-session/actions/workflows/ci.yml)
+
 JWT session handling for React: decode the token, read its roles, keep the
 signed-in user around, and expose the whole thing through a provider.
 
