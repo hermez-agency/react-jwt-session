@@ -91,6 +91,13 @@ export interface UserContextInterface {
    * Defaults to two minutes.
    */
   renewalMargin?: number
+
+  /**
+   * Seconds a JWT keeps counting as valid past its `exp`, for a client clock
+   * ahead of the server's: `isLogged` and `hasRole` tolerate it. Defaults to
+   * `0`, no tolerance.
+   */
+  clockSkewSeconds?: number
 }
 
 let config: UserContextInterface = {

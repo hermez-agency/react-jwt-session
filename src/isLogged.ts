@@ -1,4 +1,5 @@
 import { getTokenDecrypted } from "@/getTokenDecrypted"
+import { getClockSkewSeconds } from "@/sessionExpiry"
 
 export function isLogged(): boolean {
   const tokenDecrypted = getTokenDecrypted()
@@ -7,5 +8,6 @@ export function isLogged(): boolean {
 
   if (!tokenDecrypted.payload.exp) return false
 
-  return Date.now() <= tokenDecrypted.payload.exp * 1000
+  return Date.now() <=
+    (tokenDecrypted.payload.exp + getClockSkewSeconds()) * 1000
 }

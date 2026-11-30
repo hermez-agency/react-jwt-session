@@ -250,6 +250,17 @@ configurable:
 setUserConfig({ renewalMargin: 5 * 60_000 })
 ```
 
+### Clock skew
+
+A client clock a few seconds ahead of the server's would sign the user out while
+the token is still valid. `clockSkewSeconds` makes `isLogged` and `hasRole`
+tolerate a token expired for up to that many seconds. It defaults to `0` (no
+tolerance); tokens without `exp` stay refused.
+
+```ts
+setUserConfig({ clockSkewSeconds: 30 })
+```
+
 ### Signing out
 
 `logout()` clears the token, the refresh token and the profile at once, then
