@@ -1,11 +1,7 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { UserContext } from "./UserContext"
-import {
-  getUserInLocalStorage,
-  setUserInLocalStorage,
-  UserInterface,
-} from "@/user"
-import { getUserConfig, UserContextInterface } from "@/UserConfig"
+import { getUserInLocalStorage, setUserInLocalStorage, UserInterface } from "@/user"
+import { AuthStatus, getUserConfig, UserContextInterface } from "@/UserConfig"
 import { LoginRequestInterface } from "@/LoginRequestInterface"
 import { isLogged } from "@/isLogged"
 import { setUserToken } from "@/UserToken"
@@ -27,7 +23,26 @@ export const UserProvider = ({
   } as UserContextInterface
 
   const [user, setUser] = useState<UserInterface | undefined>(undefined)
+  const [status, setStatus] = useState<AuthStatus>("idle")
+  const [error, setError] = useState<unknown>(undefined)
   const hasFetched = useRef<boolean>(false)
+
+  // Runs an operation while reporting it through `status` and `error`: the
+  // previous error is dropped when a new attempt starts, and a failure is
+  // recorded then thrown again, so callers keep their own handling.
+  const track = async <T,>(operation: () => Promise<T>): Promise<T> => {
+    setStatus("loading")
+    setError(undefined)
+    try {
+      const result = await operation()
+      setStatus("idle")
+      return result
+    } catch (e) {
+      setError(e)
+      setStatus("error")
+      throw e
+    }
+  }
 
   const updateUser = useCallback((newUser: UserInterface | undefined) => {
     if (!newUser) {
@@ -39,20 +54,21 @@ export const UserProvider = ({
   }, [])
 
   const authenticator = useCallback(
-    async (loginRequest: LoginRequestInterface) => {
-      const loginResponse = await userConfig.authenticator(loginRequest)
+    (loginRequest: LoginRequestInterface) =>
+      track(async () => {
+        const loginResponse = await userConfig.authenticator(loginRequest)
 
-      if (userConfig.getUser) {
-        const authenticatedUser = await userConfig.getUser()
-        updateUser(authenticatedUser)
+        if (userConfig.getUser) {
+          const authenticatedUser = await userConfig.getUser()
+          updateUser(authenticatedUser)
 
-        if (userConfig.onLoginSuccess && authenticatedUser) {
-          await userConfig.onLoginSuccess({ user: authenticatedUser })
+          if (userConfig.onLoginSuccess && authenticatedUser) {
+            await userConfig.onLoginSuccess({ user: authenticatedUser })
+          }
         }
-      }
 
-      return loginResponse
-    },
+        return loginResponse
+      }),
     [userConfig, updateUser]
   )
 
@@ -67,10 +83,15 @@ export const UserProvider = ({
 
   const refreshUser = useCallback(async () => {
     let refreshedUser: UserInterface | undefined = undefined
+    setStatus("loading")
+    setError(undefined)
     try {
       refreshedUser = await userConfig.getUser()
-    } catch {
+      setStatus("idle")
+    } catch (e) {
       console.warn("user not found")
+      setError(e)
+      setStatus("error")
     }
 
     updateUser(refreshedUser)
@@ -79,15 +100,16 @@ export const UserProvider = ({
 
   const uriId = useCallback(() => getUserInLocalStorage()?.["@id"], [])
 
-  const authenticatorWithJwt = async (token: string) => {
-    setUserToken({ token })
-    const user = await refreshUser()
-    if (!user) {
-      throw new Error("Authentification with jwt has failed")
-    }
-    await userConfig.onLoginSuccess({ user })
-    return user
-  }
+  const authenticatorWithJwt = (token: string) =>
+    track(async () => {
+      setUserToken({ token })
+      const user = await refreshUser()
+      if (!user) {
+        throw new Error("Authentification with jwt has failed")
+      }
+      await userConfig.onLoginSuccess({ user })
+      return user
+    })
 
   useEffect(() => {
     if (!user && isLogged()) {
@@ -147,6 +169,8 @@ export const UserProvider = ({
       value={{
         ...userConfig,
         user,
+        status,
+        error,
         uriId,
         refreshUser,
         getUser,
