@@ -1,5 +1,19 @@
 # react-jwt-session
 
+## 0.3.0
+
+### Minor Changes
+
+- 27c7cf6: `useUserContext()` expose `status` (`idle`, `loading`, `error`) et `error` : l'état de `authenticator`, `authenticatorWithJwt` et de la restauration de la session.
+- 2fcb2cd: Nouvelle option `clockSkewSeconds` dans `setUserConfig` : `isLogged` et `hasRole` tolèrent un token expiré depuis moins de ce nombre de secondes, pour une horloge client en avance. Valeur par défaut : `0` (comportement inchangé).
+- 9ced86f: `decodeJwt` décode désormais les segments en base64url (RFC 7515) : un JWT dont le header ou le payload contient `-` ou `_` (accents, emojis…) ne lève plus `InvalidCharacterError`.
+
+  Un token illisible (autre chose que trois segments, base64url, UTF-8 ou JSON invalide, header ou payload qui n'est pas un objet) ne lève plus d'exception : `decodeJwt` renvoie `null`, `getTokenDecrypted()` renvoie `undefined`, et `isLogged()` / `hasRole()` renvoient `false`.
+
+  Le type de retour de `decodeJwt` devient `JwtDecoded | null` : les appelants directs de `decodeJwt` doivent gérer `null`. `getTokenDecrypted`, `isLogged` et `hasRole` gardent leur type.
+
+- 5807a18: `UserProvider` suit désormais la session des autres onglets via l'événement `storage` : une déconnexion y remet `user` à `undefined`, une connexion recharge l'utilisateur.
+
 ## 0.2.1
 
 ### Patch Changes
