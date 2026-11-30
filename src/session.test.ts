@@ -6,21 +6,16 @@ import { isLogged } from "@/isLogged"
 import { hasRole } from "@/hasRole"
 import { logout } from "@/logout"
 import { getUserInLocalStorage, setUserInLocalStorage } from "@/user"
-
-/** Builds a signed-looking JWT — the signature is never verified client-side. */
-const buildToken = (payload: Record<string, unknown>): string => {
-  const encode = (value: object) =>
-    btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value))))
-      .replace(/=+$/, "")
-  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode(payload)}.signature`
-}
+import { base64UrlEncode, buildToken } from "@/test/buildToken"
 
 const inOneHour = () => Math.floor(Date.now() / 1000) + 3600
 const oneHourAgo = () => Math.floor(Date.now() / 1000) - 3600
 
 describe("decodeJwt", () => {
+  const header = base64UrlEncode({ alg: "HS256", typ: "JWT" })
+
   it("splits a token into header, payload and signature", () => {
-    const decoded = decodeJwt(buildToken({ sub: "42", roles: ["ROLE_USER"] }))
+    const decoded = decodeJwt(buildToken({ sub: "42", roles: ["ROLE_USER"] }))!
 
     expect(decoded.header.alg).toBe("HS256")
     expect(decoded.payload.sub).toBe("42")
@@ -29,11 +24,45 @@ describe("decodeJwt", () => {
   })
 
   it("decodes non-ASCII claims", () => {
-    expect(decodeJwt(buildToken({ name: "Zoé Ünal" })).payload.name).toBe("Zoé Ünal")
+    expect(decodeJwt(buildToken({ name: "Zoé Ünal" }))?.payload.name).toBe("Zoé Ünal")
   })
 
-  it("throws on a token that is not made of three parts", () => {
-    expect(() => decodeJwt("not.a-jwt")).toThrow()
+  it.each([
+    ["Zoé", "eyJuYW1lIjoiWm_DqSJ9"],
+    ["😀", "eyJuYW1lIjoi8J-YgCJ9"],
+  ])("decodes a base64url segment holding %s", (name, segment) => {
+    // `-` and `_` are what base64url uses instead of `+` and `/`.
+    expect(decodeJwt(`${header}.${segment}.signature`)?.payload.name).toBe(name)
+  })
+
+  it("decodes a payload whose segment uses both `-` and `_`", () => {
+    expect(decodeJwt(`${header}.eyJuIjoiPz8_Pj4-In0.signature`)?.payload.n).toBe("???>>>")
+  })
+
+  it("decodes multi-byte claims written in base64url", () => {
+    const token = buildToken({ name: "José 🚀 Ünal" })
+
+    expect(token).toMatch(/[-_]/)
+    expect(decodeJwt(token)?.payload.name).toBe("José 🚀 Ünal")
+  })
+
+  it("decodes a segment carrying no padding", () => {
+    expect(decodeJwt(`${header}.eyJhIjoxfQ.signature`)?.payload.a).toBe(1)
+  })
+
+  it.each([
+    ["an empty string", ""],
+    ["a single part", "abc"],
+    ["two parts", "a.b"],
+    ["four parts", `${buildToken({ sub: "42" })}.x`],
+    ["a truncated token", `${header}.eyJuYW1lIjoiWm_Dq.signature`],
+    ["a segment that is not base64", `${header}.e*J!.signature`],
+    ["a segment that is not JSON", `${header}.${btoa("not json")}.signature`],
+    ["a segment that is not UTF-8", `${header}.${btoa("\xff\xfe")}.signature`],
+    ["a payload that is not an object", `${header}.${base64UrlEncode(42)}.signature`],
+    ["a header that is null", `${base64UrlEncode(null)}.${base64UrlEncode({})}.signature`],
+  ])("returns null, without throwing, for %s", (_, token) => {
+    expect(decodeJwt(token)).toBeNull()
   })
 })
 
@@ -133,6 +162,25 @@ describe("stored user", () => {
     })
 
     expect(getUserInLocalStorage()?.subscriptionTier).toBe("pro")
+  })
+})
+
+describe("an unreadable stored token", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setUserToken({ token: "pas.un.jwt" })
+  })
+
+  it("decrypts to undefined", () => {
+    expect(getTokenDecrypted()).toBeUndefined()
+  })
+
+  it("is not a session", () => {
+    expect(isLogged()).toBe(false)
+  })
+
+  it("grants no role", () => {
+    expect(hasRole("X")).toBe(false)
   })
 })
 

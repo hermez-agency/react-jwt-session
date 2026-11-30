@@ -87,8 +87,8 @@ signed in, and `null` once nobody is.
 | `hasRole(role)` | Does the valid token carry this role? |
 | `getUserToken()` | The raw JWT, if any |
 | `setUserToken({ token, refreshToken? })` | Stores a token, and the refresh token when given |
-| `getTokenDecrypted()` | The decoded token — header, payload, signature |
-| `decodeJwt(token)` | Decodes any JWT without touching storage |
+| `getTokenDecrypted()` | The decoded token — header, payload, signature; `undefined` when none is stored or it cannot be read |
+| `decodeJwt(token)` | Decodes any JWT (base64url segments) without touching storage; `null`, instead of throwing, when the token cannot be read |
 | `logout()` | Clears the token, the refresh token and the stored profile, then revokes the refresh token — see [below](#signing-out) |
 
 Expiry is enforced on every read: an expired token grants no role, and the

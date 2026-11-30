@@ -10,5 +10,5 @@ export function getTokenDecrypted() {
     return undefined
   }
 
-  return decodeJwt(token)
+  return decodeJwt(token) ?? undefined
 }
