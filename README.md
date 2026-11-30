@@ -132,6 +132,8 @@ setUserConfig({
 ```ts
 const {
   user, // UserInterface | undefined
+  status, // "idle" | "loading" | "error" — sign-in or session restoration
+  error, // what the last failed attempt threw, cleared on the next attempt
   getUser, // loads it if not in memory yet
   refreshUser, // refetches from the API
   authenticator, // signs in with credentials
@@ -141,6 +143,19 @@ const {
   uriId, // the user's IRI
 } = useUserContext()
 ```
+
+`status` is `loading` while `authenticator`, `authenticatorWithJwt` or the
+restoration of the session runs, which is enough for a login form:
+
+```tsx
+const { authenticator, status, error } = useUserContext()
+
+<button disabled={status === "loading"}>Sign in</button>
+{status === "error" && <p>{(error as Error).message}</p>}
+```
+
+`authenticator` and `authenticatorWithJwt` still reject on failure; `error`
+only reports it too.
 
 `UserProvider` also accepts a `context` prop, overriding the global config for
 one subtree — useful in tests and stories.

@@ -17,6 +17,13 @@ import { hasRole } from "@/hasRole"
 export type RefreshTokenResponse =
   { token: string; refreshToken: string } | { status: number }
 
+/**
+ * Where the sign-in stands: `idle` when nothing is under way, `loading` while
+ * `authenticator`, `authenticatorWithJwt` or the restoration of the session
+ * (on mount, or from another tab) runs, `error` when the last attempt failed.
+ */
+export type AuthStatus = "idle" | "loading" | "error"
+
 export interface UserContextInterface {
   onLoginSuccess: (context: { user: UserInterface }) => Promise<void>
 
@@ -35,6 +42,18 @@ export interface UserContextInterface {
    */
   onUserChange?: (user: UserInterface | null) => void
   user: UserInterface | undefined
+
+  /**
+   * State of the current sign-in attempt, provided by `UserProvider`. Back to
+   * `idle` once it succeeds; `error` once it fails.
+   */
+  status?: AuthStatus
+
+  /**
+   * What the last failed attempt threw — as is, so an API error keeps its
+   * fields — or `undefined`. Cleared when the next attempt starts.
+   */
+  error?: unknown
   getUser: () => Promise<UserInterface | undefined>
   hasRole: (role: string) => boolean
   logout: () => void | Promise<void>
