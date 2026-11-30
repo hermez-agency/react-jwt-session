@@ -20,29 +20,48 @@ export interface JwtDecoded {
   signature: string
 }
 
-function base64Decode(str: string): string {
-  return decodeURIComponent(
-    atob(str)
-      .split("")
-      .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-      .join("")
-  )
+const utf8 = new TextDecoder("utf-8", { fatal: true })
+
+/**
+ * Decodes one base64url segment (RFC 7515 §2: `-` and `_` for `+` and `/`, no
+ * `=`) into UTF-8 text. Throws on anything else.
+ */
+function base64UrlDecode(segment: string): string {
+  const base64 = segment.replace(/-/g, "+").replace(/_/g, "/")
+  const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=")
+
+  return utf8.decode(Uint8Array.from(atob(padded), (c) => c.charCodeAt(0)))
 }
 
-export function decodeJwt(token: string): JwtDecoded {
+function parseObject(segment: string): Record<string, any> {
+  const value: unknown = JSON.parse(base64UrlDecode(segment))
+
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError("JWT segment is not a JSON object")
+  }
+
+  return value as Record<string, any>
+}
+
+/**
+ * Decodes a JWT without verifying it. `null` when the token cannot be read:
+ * not three segments, a segment that is not base64url, not UTF-8, not JSON, or
+ * a header or payload that is not an object.
+ */
+export function decodeJwt(token: string): JwtDecoded | null {
   const parts = token.split(".")
 
   if (parts.length !== 3) {
-    throw new Error("JWT invalide")
+    return null
   }
 
-  const header = JSON.parse(base64Decode(parts[0]))
-  const payload = JSON.parse(base64Decode(parts[1]))
-  const signature = parts[2]
-
-  return {
-    header,
-    payload,
-    signature,
+  try {
+    return {
+      header: parseObject(parts[0]) as JwtHeader,
+      payload: parseObject(parts[1]) as JwtPayload,
+      signature: parts[2],
+    }
+  } catch {
+    return null
   }
 }
