@@ -272,7 +272,10 @@ gets sent, or keep calling it without `await` as in 0.1 — the storage is empty
 as soon as it returns either way.
 
 Inside a `UserProvider`, the `logout` of `useUserContext()` also clears the
-user of the context, so the current tab sees the logout at once.
+user of the context, so the current tab sees the logout at once. A `getUser`,
+`authenticator` or `authenticatorWithJwt` still pending when `logout()` is
+called — from the context or imported from the package — has its answer
+dropped: it resolves `undefined` and the user stays signed out.
 
 ```ts
 await logout()

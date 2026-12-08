@@ -3,10 +3,12 @@ import { UserContext } from "./UserContext"
 import { getUserInLocalStorage, setUserInLocalStorage, UserInterface } from "@/user"
 import { AuthStatus, getUserConfig, UserContextInterface } from "@/UserConfig"
 import { LoginRequestInterface } from "@/LoginRequestInterface"
+import { LoginReponseInterface } from "@/LoginReponseInterface"
 import { isLogged } from "@/isLogged"
 import { setUserToken } from "@/UserToken"
 import { invalidateSession } from "@/loadSession"
 import { keyStorageUser, userKey } from "@/storageKeys"
+import { getSessionGeneration, nextSessionGeneration } from "@/sessionGeneration"
 
 interface UserProviderProps {
   children: ReactNode
@@ -57,18 +59,42 @@ export const UserProvider = ({
   // user of the context, so this tab follows its own logout — the `storage`
   // event only reaches the other tabs.
   const logout = useCallback(() => {
+    // Also bumped here for a config `logout` that is not the package's own.
+    nextSessionGeneration()
     const done = Promise.resolve(userConfig.logout())
     setUser(undefined)
     return done
   }, [])
 
+  // A logout bumps the session generation: an answer that comes back under
+  // another generation than the one its request started in belongs to a session
+  // that is over, and is dropped — success or failure alike.
+  const isCurrent = (generation: number) =>
+    getSessionGeneration() === generation
+
   const authenticator = useCallback(
     (loginRequest: LoginRequestInterface) =>
       track(async () => {
-        const loginResponse = await userConfig.authenticator(loginRequest)
+        const generation = getSessionGeneration()
+        // Resolves `undefined` once dropped, without changing the public type.
+        const dropped = undefined as unknown as LoginReponseInterface
+        let loginResponse: LoginReponseInterface
+        let authenticatedUser: UserInterface | undefined
+        let fetchedUser = false
+        try {
+          loginResponse = await userConfig.authenticator(loginRequest)
+          if (!isCurrent(generation)) return dropped
+          if (userConfig.getUser) {
+            authenticatedUser = await userConfig.getUser()
+            fetchedUser = true
+          }
+        } catch (e) {
+          if (!isCurrent(generation)) return dropped
+          throw e
+        }
+        if (!isCurrent(generation)) return dropped
 
-        if (userConfig.getUser) {
-          const authenticatedUser = await userConfig.getUser()
+        if (fetchedUser) {
           updateUser(authenticatedUser)
 
           if (userConfig.onLoginSuccess && authenticatedUser) {
@@ -83,36 +109,72 @@ export const UserProvider = ({
 
   const getUser = useCallback(async () => {
     if (!user) {
-      const currentUser = await userConfig.getUser()
+      const generation = getSessionGeneration()
+      let currentUser: UserInterface | undefined
+      try {
+        currentUser = await userConfig.getUser()
+      } catch (e) {
+        if (!isCurrent(generation)) return undefined
+        throw e
+      }
+      if (!isCurrent(generation)) return undefined
       updateUser(currentUser)
       return currentUser
     }
     return user
   }, [user, userConfig, updateUser])
 
-  const refreshUser = useCallback(async () => {
+  // `ignored` tells a dropped answer apart from a user that was not found: the
+  // `logout` that `updateUser(undefined)` calls bumps the generation too, after
+  // the comparison, and must not turn a failure into a dropped answer.
+  const loadUser = async (): Promise<{
+    user: UserInterface | undefined
+    ignored: boolean
+  }> => {
+    const generation = getSessionGeneration()
     let refreshedUser: UserInterface | undefined = undefined
+    let failure: unknown
+    let failed = false
     setStatus("loading")
     setError(undefined)
     try {
       refreshedUser = await userConfig.getUser()
-      setStatus("idle")
     } catch (e) {
+      failed = true
+      failure = e
+    }
+
+    if (!isCurrent(generation)) {
+      setStatus("idle")
+      return { user: undefined, ignored: true }
+    }
+
+    if (failed) {
       console.warn("user not found")
-      setError(e)
+      setError(failure)
       setStatus("error")
+    } else {
+      setStatus("idle")
     }
 
     updateUser(refreshedUser)
-    return refreshedUser
-  }, [user, userConfig, updateUser])
+    return { user: refreshedUser, ignored: false }
+  }
+
+  const refreshUser = useCallback(
+    async () => (await loadUser()).user,
+    [user, userConfig, updateUser]
+  )
 
   const uriId = useCallback(() => getUserInLocalStorage()?.["@id"], [])
 
   const authenticatorWithJwt = (token: string) =>
     track(async () => {
       setUserToken({ token })
-      const user = await refreshUser()
+      const { user, ignored } = await loadUser()
+      if (ignored) {
+        return undefined
+      }
       if (!user) {
         throw new Error("Authentification with jwt has failed")
       }
