@@ -271,6 +271,9 @@ a promise that never rejects: await it before navigating away so the revocation
 gets sent, or keep calling it without `await` as in 0.1 — the storage is empty
 as soon as it returns either way.
 
+Inside a `UserProvider`, the `logout` of `useUserContext()` also clears the
+user of the context, so the current tab sees the logout at once.
+
 ```ts
 await logout()
 window.location.href = "/"
