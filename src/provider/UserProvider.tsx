@@ -53,6 +53,15 @@ export const UserProvider = ({
     setUser(newUser)
   }, [])
 
+  // Replaces the `logout` of the config: the storage is emptied first, then the
+  // user of the context, so this tab follows its own logout — the `storage`
+  // event only reaches the other tabs.
+  const logout = useCallback(() => {
+    const done = Promise.resolve(userConfig.logout())
+    setUser(undefined)
+    return done
+  }, [])
+
   const authenticator = useCallback(
     (loginRequest: LoginRequestInterface) =>
       track(async () => {
@@ -176,6 +185,7 @@ export const UserProvider = ({
         getUser,
         authenticator,
         authenticatorWithJwt,
+        logout,
       }}
     >
       {children}

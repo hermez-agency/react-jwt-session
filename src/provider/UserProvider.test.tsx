@@ -179,3 +179,45 @@ describe("UserProvider status and error", () => {
     expect(ctx.error).toBe(failure)
   })
 })
+
+describe("UserProvider logout", () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => localStorage.clear())
+
+  let ctx: ReturnType<typeof useUserContext>
+  const Capture = () => {
+    ctx = useUserContext()
+    return null
+  }
+
+  it("clears the user of the context once the storage is emptied", async () => {
+    setInStorage(keyStorageUser, { token: buildToken({ exp: expiresIn(600) }) })
+    setInStorage(userKey, alice)
+    const logout = vi.fn(async () => {
+      removeInStorage(keyStorageUser)
+      removeInStorage(userKey)
+    })
+    const onUserChange = vi.fn()
+    render(
+      <UserProvider
+        context={
+          {
+            getUser: vi.fn().mockResolvedValue(alice),
+            logout,
+            onUserChange,
+          } as never
+        }
+      >
+        <Capture />
+      </UserProvider>
+    )
+    await act(async () => {})
+    expect(ctx.user).toEqual(alice)
+
+    await act(() => ctx.logout())
+
+    expect(ctx.user).toBeUndefined()
+    expect(onUserChange).toHaveBeenLastCalledWith(null)
+    expect(logout).toHaveBeenCalledTimes(1)
+  })
+})
