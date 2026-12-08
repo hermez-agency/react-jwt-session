@@ -1,9 +1,10 @@
 import { act, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { setInStorage, removeInStorage } from "ssr-safe-storage"
+import { getInStorage, setInStorage, removeInStorage } from "ssr-safe-storage"
 import { UserProvider } from "./UserProvider"
 import useUserContext from "./useUserContext"
 import { keyStorageUser, userKey } from "@/storageKeys"
+import { logout } from "@/logout"
 import { buildToken, expiresIn } from "@/test/buildToken"
 
 const alice = { "@id": "/users/1", firstName: "A", lastName: "B", email: "a@b.c" }
@@ -219,5 +220,181 @@ describe("UserProvider logout", () => {
     expect(ctx.user).toBeUndefined()
     expect(onUserChange).toHaveBeenLastCalledWith(null)
     expect(logout).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("UserProvider responses arriving after a logout", () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  let ctx: ReturnType<typeof useUserContext>
+  const Capture = () => {
+    ctx = useUserContext()
+    return null
+  }
+  const deferred = <T,>() => {
+    let resolve!: (v: T) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+  const signIn = () =>
+    setInStorage(keyStorageUser, { token: buildToken({ exp: expiresIn(600) }) })
+  const renderWith = (config: Record<string, unknown>) => {
+    const onUserChange = vi.fn()
+    const logout = vi.fn(async () => {
+      removeInStorage(keyStorageUser)
+      removeInStorage(userKey)
+    })
+    render(
+      <UserProvider context={{ logout, onUserChange, ...config } as never}>
+        <Capture />
+      </UserProvider>
+    )
+    return { onUserChange, logout }
+  }
+  const expectSignedOut = (onUserChange: ReturnType<typeof vi.fn>) => {
+    expect(ctx.user).toBeUndefined()
+    expect(getInStorage(userKey)).toBeNull()
+    expect(onUserChange).not.toHaveBeenCalledWith(alice)
+    expect(ctx.status).toBe("idle")
+    expect(ctx.error).toBeUndefined()
+  }
+
+  it("drops the user of a getUser() resolved after ctx.logout()", async () => {
+    const profile = deferred<typeof alice>()
+    const { onUserChange } = renderWith({ getUser: () => profile.promise })
+
+    let done!: Promise<unknown>
+    act(() => {
+      done = ctx.getUser()
+    })
+    await act(() => ctx.logout())
+    await act(async () => {
+      profile.resolve(alice)
+      await expect(done).resolves.toBeUndefined()
+    })
+
+    expectSignedOut(onUserChange)
+  })
+
+  it("drops the user of authenticator() and skips onLoginSuccess", async () => {
+    const profile = deferred<typeof alice>()
+    const onLoginSuccess = vi.fn()
+    const { onUserChange } = renderWith({
+      authenticator: vi.fn().mockResolvedValue({ token: "t" }),
+      getUser: () => profile.promise,
+      onLoginSuccess,
+    })
+
+    let done!: Promise<unknown>
+    act(() => {
+      done = ctx.authenticator({ email: "a", password: "b" } as never)
+    })
+    await act(async () => {})
+    await act(() => ctx.logout())
+    await act(async () => {
+      profile.resolve(alice)
+      await expect(done).resolves.toBeUndefined()
+    })
+
+    expectSignedOut(onUserChange)
+    expect(onLoginSuccess).not.toHaveBeenCalled()
+  })
+
+  it("drops the user restored on mount", async () => {
+    signIn()
+    const profile = deferred<typeof alice>()
+    const { onUserChange } = renderWith({ getUser: () => profile.promise })
+    expect(ctx.status).toBe("loading")
+
+    await act(() => ctx.logout())
+    await act(async () => {
+      profile.resolve(alice)
+    })
+
+    expectSignedOut(onUserChange)
+  })
+
+  it("drops the user when logout() is imported from the package", async () => {
+    signIn()
+    const profile = deferred<typeof alice>()
+    const { onUserChange } = renderWith({ getUser: () => profile.promise })
+
+    let done!: Promise<unknown>
+    act(() => {
+      done = ctx.getUser()
+    })
+    await act(() => logout())
+    await act(async () => {
+      profile.resolve(alice)
+      await expect(done).resolves.toBeUndefined()
+    })
+
+    expect(getInStorage(userKey)).toBeNull()
+    expect(onUserChange).not.toHaveBeenCalledWith(alice)
+    expect(ctx.status).toBe("idle")
+  })
+
+  it("does not log out a second time when the late getUser() rejects", async () => {
+    signIn()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const profile = deferred<typeof alice>()
+    const { logout: configLogout } = renderWith({
+      getUser: () => profile.promise,
+    })
+
+    await act(() => ctx.logout())
+    expect(configLogout).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      profile.reject(new Error("401"))
+    })
+
+    expect(configLogout).toHaveBeenCalledTimes(1)
+    expect(ctx.status).toBe("idle")
+    expect(ctx.error).toBeUndefined()
+  })
+
+  it("resolves authenticatorWithJwt to undefined without throwing", async () => {
+    const profile = deferred<typeof alice>()
+    const onLoginSuccess = vi.fn()
+    const { onUserChange } = renderWith({
+      getUser: () => profile.promise,
+      onLoginSuccess,
+    })
+
+    let done!: Promise<unknown>
+    act(() => {
+      done = ctx.authenticatorWithJwt(buildToken({ exp: expiresIn(600) }))
+    })
+    await act(() => ctx.logout())
+    await act(async () => {
+      profile.resolve(alice)
+      await expect(done).resolves.toBeUndefined()
+    })
+
+    expectSignedOut(onUserChange)
+    expect(onLoginSuccess).not.toHaveBeenCalled()
+  })
+
+  it("still fails authenticatorWithJwt when getUser() rejects, even if the config logout is the package one", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    renderWith({
+      getUser: vi.fn().mockRejectedValue(new Error("nope")),
+      logout,
+    })
+
+    await act(async () => {
+      await expect(
+        ctx.authenticatorWithJwt(buildToken({ exp: expiresIn(600) }))
+      ).rejects.toThrow("Authentification with jwt has failed")
+    })
+    expect(ctx.status).toBe("error")
   })
 })
