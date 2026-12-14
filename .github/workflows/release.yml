@@ -23,19 +23,19 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          registry-url: https://registry.npmjs.org
+
+      # npm trusted publishing (OIDC) needs npm >= 11.5.1.
+      - run: npm install -g npm@latest
 
       - run: pnpm install --frozen-lockfile
 
       # Opens (or updates) the "Version Packages" pull request. Merging that
-      # PR makes this same step publish the new version to npm.
+      # PR makes the publish step below publish the new version to npm.
       - uses: changesets/action@v1
         with:
           version: pnpm changeset version
-          publish: pnpm run release
+          publish: bash scripts/publish.sh
           commit: "chore: version packages"
           title: "chore: version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
