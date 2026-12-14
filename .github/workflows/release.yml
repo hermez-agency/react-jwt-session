@@ -34,16 +34,7 @@ jobs:
       - uses: changesets/action@v1
         with:
           version: pnpm changeset version
-          publish: |
-            VERSION=$(node -p "require('./package.json').version")
-            if npm view "react-jwt-session@$VERSION" version >/dev/null 2>&1; then
-              echo "react-jwt-session@$VERSION is already on npm, nothing to publish."
-            else
-              # No token: npm exchanges the OIDC identity for a publish right.
-              npm publish --provenance --access public
-              git tag "v$VERSION"
-              git push origin "v$VERSION"
-            fi
+          publish: bash scripts/publish.sh
           commit: "chore: version packages"
           title: "chore: version packages"
         env:
